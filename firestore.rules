@@ -1,0 +1,64 @@
+rules_version = '2';
+
+// Solo las personas cuyo correo esté en "miembros" de un hogar pueden ver o
+// cambiar sus datos. El correo debe estar verificado (Google ya lo verifica;
+// con correo y contraseña hay que dar clic en el enlace que llega por email).
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function conSesion() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+    function miCorreo() {
+      return request.auth.token.email.lower();
+    }
+    function esMiembro(hid) {
+      return conSesion()
+        && miCorreo() in get(/databases/$(db)/documents/hogares/$(hid)).data.miembros;
+    }
+    function miembrosValidos(m) {
+      return m is list && m.size() >= 1 && m.size() <= 6 && miCorreo() in m;
+    }
+
+    match /hogares/{hid} {
+      allow read: if conSesion() && miCorreo() in resource.data.miembros;
+      allow create: if conSesion()
+        && request.resource.data.keys().hasOnly(['nombre', 'miembros', 'creado'])
+        && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 60
+        && miembrosValidos(request.resource.data.miembros);
+      // Un miembro puede renombrar el hogar e invitar o quitar a otros, pero no a sí mismo
+      // (así nadie deja el hogar sin dueño por accidente).
+      allow update: if conSesion() && miCorreo() in resource.data.miembros
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'miembros'])
+        && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 60
+        && miembrosValidos(request.resource.data.miembros);
+      allow delete: if false;
+
+      match /conceptos/{cid} {
+        allow read, delete: if esMiembro(hid);
+        allow create, update: if esMiembro(hid) && conceptoValido(request.resource.data);
+      }
+
+      match /pagos/{pid} {
+        allow read, delete: if esMiembro(hid);
+        allow create, update: if esMiembro(hid)
+          && request.resource.data.conceptoId is string
+          && request.resource.data.periodo is string
+          && pid == request.resource.data.conceptoId + '__' + request.resource.data.periodo
+          && request.resource.data.monto is number;
+      }
+    }
+
+    function conceptoValido(c) {
+      return c.keys().hasOnly(['seccion', 'nombre', 'monto', 'frecuencia', 'pago', 'nota',
+                               'orden', 'actualizadoPor', 'actualizado'])
+        && c.seccion in ['ingresos', 'fijos', 'suscripciones']
+        && c.nombre is string && c.nombre.size() >= 1 && c.nombre.size() <= 80
+        && c.monto is number && c.monto >= 0 && c.monto < 100000000
+        && c.frecuencia in ['semanal', 'quincenal', 'mensual']
+        && (c.get('pago', null) == null || c.get('pago', null) is map);
+    }
+  }
+}

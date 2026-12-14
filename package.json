@@ -1,0 +1,26 @@
+{
+  "name": "presupuesto-pwa",
+  "version": "1.0.0",
+  "description": "PWA de presupuesto semanal compartido (Firebase)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/calc.test.js",
+    "test:reglas": "firebase emulators:exec --only firestore --project demo-presupuesto \"node --test test/reglas.test.js\"",
+    "dev:emulador": "firebase emulators:exec --only auth,firestore --project demo-presupuesto \"VITE_EMULADOR=1 vite\"",
+    "deploy": "vite build && firebase deploy --only hosting,firestore:rules"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "firebase": "^13.5.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase-tools": "^15.39.0",
+    "vite": "^6.4.6",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "type": "module",
+  "private": true
+}
