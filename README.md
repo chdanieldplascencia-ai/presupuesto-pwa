@@ -40,9 +40,10 @@ no son secretos: la seguridad la dan las reglas del paso 4, que solo dejan entra
 **Opción A: GitHub Pages (recomendada, no hace falta instalar nada)**
 
 1. Sube esta carpeta a un repositorio de GitHub.
-2. En el repo: **Settings → Pages → Source: GitHub Actions**.
-3. Cada cambio que subas a `main` se publica solo en `https://TU-USUARIO.github.io/NOMBRE-DEL-REPO/`.
-4. En Firebase: **Authentication → Configuración → Dominios autorizados → Agregar dominio**:
+2. Cada cambio que subas a `main` se compila y se publica solo (rama `gh-pages`) en
+   `https://TU-USUARIO.github.io/NOMBRE-DEL-REPO/`. Si la página no aparece, revisa en el repo
+   **Settings → Pages** que diga *Deploy from a branch* · `gh-pages` · `/ (root)`.
+3. En Firebase: **Authentication → Configuración → Dominios autorizados → Agregar dominio**:
    `TU-USUARIO.github.io`.
 
 **Opción B: Firebase Hosting** (necesita Node.js en tu computadora)
