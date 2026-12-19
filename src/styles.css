@@ -218,3 +218,18 @@ dialog::backdrop { background: rgb(20 20 15 / 45%); }
   .tarjeta { padding: 10px 8px; }
   .tarjeta b { font-size: .92rem; }
 }
+
+/* ---------- historial */
+.cabsec.bit { margin-top: 28px; }
+.bitacora { background: var(--papel); border-radius: var(--radio); box-shadow: var(--sombra); overflow: hidden; }
+.bitacora li { padding: 12px 14px; display: grid; gap: 3px; font-size: .9rem; overflow-wrap: anywhere; }
+.bitacora li + li { border-top: 1px solid var(--linea); }
+.bitacora small { color: var(--suave); font-size: .78rem; }
+.pago:disabled { cursor: default; }
+.tabs button { flex-basis: 110px; }
+.grupo > summary { list-style: none; cursor: pointer; }
+.grupo > summary::-webkit-details-marker { display: none; }
+.grupo > summary .dia { display: flex; align-items: center; gap: 6px; }
+.grupo > summary .dia::before { content: '›'; font-size: 1.1rem; transition: transform .15s; }
+.grupo[open] > summary .dia::before { transform: rotate(90deg); }
+.grupo.atrasados > summary .dia { color: var(--neg); }

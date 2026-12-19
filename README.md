@@ -7,7 +7,11 @@ de una aparecen al instante en el teléfono de la otra. Funciona sin internet y 
   pagado o cobrado, y la otra persona ve quién lo marcó.
 - **Presupuesto**: las mismas secciones y fórmulas de la hoja (Semanal = 1, Quincenal = 24/52,
   Mensual = 12/52), con vista **por semana** o **por mes** (× 52/12).
-- **Ajustes**: invitar a tu pareja por correo, importar desde Google Sheets y exportar a CSV.
+- **Historial**: resumen de cada mes (lo esperado contra lo cobrado y pagado), con los pagos atrasados,
+  los por venir y los ya hechos. Desde ahí también se pueden marcar pagos atrasados. Abajo está la
+  **bitácora de cambios**: quién hizo qué, cuándo y qué había antes. Nadie puede editarla ni borrarla.
+- **Ajustes**: el administrador (quien creó el hogar) invita o quita personas. Desde aquí se importa
+  desde Google Sheets y se exportan a CSV el presupuesto, los pagos marcados y la bitácora.
 
 Tecnología: HTML/JS sin framework + [Vite](https://vite.dev) + Firebase (Authentication y Firestore).
 Al plan gratuito de Firebase (Spark) le sobra capacidad para dos personas.
@@ -107,7 +111,8 @@ Estructura:
 Datos en Firestore:
 
 ```
-hogares/{id}                 nombre, miembros: [correos]
+hogares/{id}                 nombre, admin, miembros: [correos]
 hogares/{id}/conceptos/{id}  seccion, nombre, monto, frecuencia, pago, orden
-hogares/{id}/pagos/{conceptoId__periodo}   conceptoId, periodo, monto, actualizadoPor
+hogares/{id}/pagos/{conceptoId__periodo}   conceptoId, periodo, monto, nombre, seccion, actualizadoPor
+hogares/{id}/bitacora/{id}   tipo, texto, por, porEmail, cuando (+ conceptoId, periodo, monto, cambios)
 ```

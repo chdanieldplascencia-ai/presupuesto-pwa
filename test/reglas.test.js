@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, arrayUnion, arrayRemove,
+  addDoc, writeBatch, serverTimestamp, orderBy, limit,
 } from 'firebase/firestore';
 
 let env;
@@ -111,4 +112,33 @@ test('pagos: id con formato concepto__periodo', async () => {
     getDocs(query(collection(db(B), 'hogares/h1/pagos'), where('periodo', 'in', ['2026-12', '2026-W51']))),
   );
   await assertSucceeds(deleteDoc(doc(db(B), 'hogares/h1/pagos/c1__2026-12')));
+});
+
+test('bitácora: los miembros agregan entradas firmadas, nadie las cambia ni borra', async () => {
+  const entrada = (email) => ({ tipo: 'pago-marcado', texto: 'marcó como pagado «Luz»', por: 'beto', porEmail: email, cuando: serverTimestamp() });
+  const r = await assertSucceeds(addDoc(collection(db(B), 'hogares/h1/bitacora'), entrada(B)));
+  await assertFails(addDoc(collection(db(B), 'hogares/h1/bitacora'), entrada(A))); // hacerse pasar por otro
+  await assertFails(addDoc(collection(db(B), 'hogares/h1/bitacora'), { ...entrada(B), cuando: new Date(2020, 0, 1) })); // fecha inventada
+  await assertFails(addDoc(collection(db(X), 'hogares/h1/bitacora'), entrada(X)));
+  await assertFails(updateDoc(doc(db(B), 'hogares/h1/bitacora', r.id), { texto: 'otra cosa' }));
+  await assertFails(deleteDoc(doc(db(A), 'hogares/h1/bitacora', r.id))); // ni el administrador
+  await assertSucceeds(getDocs(query(collection(db(A), 'hogares/h1/bitacora'), orderBy('cuando', 'desc'), limit(30))));
+  await assertFails(getDocs(collection(db(X), 'hogares/h1/bitacora')));
+});
+
+test('bitácora: un cambio y su entrada se guardan juntos en un lote', async () => {
+  const d = db(B);
+  const b = writeBatch(d);
+  b.set(doc(d, 'hogares/h1/pagos/c1__2026-12'), { conceptoId: 'c1', periodo: '2026-12', monto: 260, nombre: 'Luz', seccion: 'fijos' });
+  b.set(doc(collection(d, 'hogares/h1/bitacora')), {
+    tipo: 'pago-marcado', texto: 'marcó como pagado «Luz»', conceptoId: 'c1', periodo: '2026-12', monto: 260,
+    por: 'beto', porEmail: B, cuando: serverTimestamp(),
+  });
+  await assertSucceeds(b.commit());
+  const b2 = writeBatch(d);
+  b2.update(doc(d, 'hogares/h1'), { nombre: 'Casa B' });
+  b2.set(doc(collection(d, 'hogares/h1/bitacora')), {
+    tipo: 'hogar-renombrado', texto: 'x', por: 'beto', porEmail: B, cuando: serverTimestamp(), extra: 1,
+  });
+  await assertFails(b2.commit()); // si la entrada no es válida, tampoco se guarda el cambio
 });

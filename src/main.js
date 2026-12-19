@@ -21,6 +21,13 @@ const st = {
   pagos: new Map(),
   meta: {},
   lunes: C.lunesDe(new Date()),
+  mes: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  pagosMes: new Map(),
+  bitacora: [],
+  bitacoraMas: false,
+  bitacoraError: false,
+  limiteBitacora: 30,
+  plegado: {}, // grupos que la persona abrió o cerró a mano
   tab: localStorage.getItem('tab') || 'semana',
   escala: 'semana',
   registrar: false,
@@ -115,9 +122,9 @@ function errorDatos(e) {
 }
 
 function escucharDatos(hid) {
-  cortar('conceptos', 'pagos');
+  cortar('conceptos', 'pagos', 'pagosMes', 'bitacora');
   datosDe = hid;
-  set({ conceptos: [], pagos: new Map() });
+  set({ conceptos: [], pagos: new Map(), pagosMes: new Map(), bitacora: [], bitacoraError: false });
   if (!hid) return;
   localStorage.setItem('hogar', hid);
   desus.conceptos = be.alCambiarConceptos(
@@ -129,6 +136,34 @@ function escucharDatos(hid) {
     errorDatos,
   );
   escucharPagos();
+  escucharMes();
+  escucharBitacora();
+}
+
+function escucharMes() {
+  cortar('pagosMes');
+  if (!datosDe) return;
+  desus.pagosMes = be.alCambiarPagos(
+    datosDe,
+    C.periodosDeMes(st.mes.getFullYear(), st.mes.getMonth()),
+    (lista) => set({ pagosMes: new Map(lista.map((p) => [p.id, p])) }),
+    errorDatos,
+  );
+}
+
+function escucharBitacora() {
+  cortar('bitacora');
+  if (!datosDe) return;
+  desus.bitacora = be.alCambiarBitacora(
+    datosDe,
+    st.limiteBitacora,
+    (bitacora, bitacoraMas) => set({ bitacora, bitacoraMas, bitacoraError: false }),
+    (e) => {
+      // Sin las reglas nuevas la bitácora no se puede leer; lo demás sigue funcionando.
+      console.error(e);
+      set({ bitacoraError: true });
+    },
+  );
 }
 
 function escucharPagos() {
@@ -155,7 +190,7 @@ function html() {
   if (!st.user.verificado) return vistaVerificar();
   if (st.hogares === null) return cargando;
   if (!st.hogar) return vistaCrearHogar();
-  const vistas = { semana: vistaSemana, presupuesto: vistaPresupuesto, ajustes: vistaAjustes };
+  const vistas = { semana: vistaSemana, presupuesto: vistaPresupuesto, historial: vistaHistorial, ajustes: vistaAjustes };
   return `${encabezado()}<main>${(vistas[st.tab] || vistaSemana)()}</main>${navegacion()}`;
 }
 
@@ -220,10 +255,11 @@ function navegacion() {
     `<button data-accion="tab" data-tab="${id}" class="${st.tab === id ? 'activo' : ''}" aria-current="${st.tab === id}">
       <span class="ico">${icono}</span>${txt}</button>`;
   return `<nav class="tabs">
-    ${b('semana', icoCal, 'Semana')}${b('presupuesto', icoLista, 'Presupuesto')}${b('ajustes', icoAjustes, 'Ajustes')}
+    ${b('semana', icoCal, 'Semana')}${b('presupuesto', icoLista, 'Presupuesto')}${b('historial', icoReloj, 'Historial')}${b('ajustes', icoAjustes, 'Ajustes')}
   </nav>`;
 }
 
+const icoReloj = `<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>`;
 const icoCal = `<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>`;
 const icoLista = `<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>`;
 const icoAjustes = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`;
@@ -298,19 +334,129 @@ function vistaSemana() {
   </section>`;
 }
 
-function filaPago({ c, o, pago, ingreso }) {
-  let det = '';
-  if (o.desde) det = `Del ${o.desde.getDate()} al ${o.hasta.getDate()}`;
-  else if (!o.fecha) det = C.FRECUENCIAS[c.frecuencia].nombre.toLowerCase();
-  if (c.pago?.tipo === 'libre' && c.pago.texto) det = c.pago.texto;
+function filaPago({ c, o, pago, ingreso, soloLectura }) {
+  let det = o.etiqueta || '';
+  if (!det && o.desde) det = `Del ${o.desde.getDate()} al ${o.hasta.getDate()}`;
+  else if (!det && !o.fecha) det = C.FRECUENCIAS[c.frecuencia]?.nombre.toLowerCase() || '';
+  if (!o.etiqueta && c.pago?.tipo === 'libre' && c.pago.texto) det = c.pago.texto;
   const quien = pago ? `${ingreso ? 'Cobrado' : 'Pagado'} · ${esc(pago.actualizadoPor)}` : '';
   const sub = [det && esc(det), quien].filter(Boolean).join(' · ');
-  return `<li><button class="pago ${pago ? 'hecho' : ''} ${ingreso ? 'ing' : ''}" data-accion="marcar"
-      data-id="${esc(c.id)}" data-periodo="${esc(o.periodo)}" aria-pressed="${!!pago}">
+  // Lo ya marcado muestra el monto que tenía al marcarse.
+  const monto = pago ? pago.monto : c.monto;
+  return `<li><button class="pago ${pago ? 'hecho' : ''} ${ingreso ? 'ing' : ''}" ${
+    soloLectura ? 'disabled' : `data-accion="marcar" data-id="${esc(c.id)}" data-periodo="${esc(o.periodo)}"`
+  } aria-pressed="${!!pago}">
     <span class="check" aria-hidden="true"></span>
     <span class="info"><b>${esc(c.nombre)}</b>${sub ? `<small>${sub}</small>` : ''}</span>
-    <span class="monto">${ingreso ? '+' : ''}${C.dinero(c.monto)}</span>
+    <span class="monto">${ingreso ? '+' : ''}${C.dinero(monto)}</span>
   </button></li>`;
+}
+
+// ---------- Historial
+
+const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function itemsDelMes() {
+  const y = st.mes.getFullYear();
+  const m = st.mes.getMonth();
+  const items = [];
+  const usados = new Set();
+  for (const c of st.conceptos) {
+    for (const o of C.ocurrenciasDelMes(c, y, m)) {
+      const id = C.idPago(c.id, o.periodo);
+      const pago = st.pagosMes.get(id);
+      if (!(Number(c.monto) > 0) && !pago) continue;
+      usados.add(id);
+      const etiqueta = o.desde
+        ? `Del ${o.desde.getDate()} al ${o.hasta.getDate()}`
+        : o.fecha
+          ? C.fechaCorta(o.fecha)
+          : /W/.test(o.periodo)
+            ? C.describirPeriodo(o.periodo)
+            : 'sin día fijo';
+      // Último día para pagarlo: fin del rango, la fecha, o el fin de su periodo si no tiene día.
+      const vence =
+        o.hasta ||
+        o.fecha ||
+        (/W/.test(o.periodo)
+          ? C.sumarDias(o.lunes, 6)
+          : o.periodo.endsWith('-Q1')
+            ? new Date(y, m, 15)
+            : new Date(y, m + 1, 0));
+      items.push({ c, o: { ...o, etiqueta }, pago, vence, ingreso: c.seccion === 'ingresos' });
+    }
+  }
+  // Pagos marcados de conceptos que ya se borraron o cambiaron de fecha.
+  for (const [id, p] of st.pagosMes) {
+    if (usados.has(id) || !C.periodoEnMes(p.periodo, y, m)) continue;
+    const c = st.conceptos.find((x) => x.id === p.conceptoId);
+    items.push({
+      c: c || { id: p.conceptoId, nombre: p.nombre || '(concepto borrado)', monto: p.monto, seccion: p.seccion },
+      o: { periodo: p.periodo, etiqueta: C.describirPeriodo(p.periodo) },
+      pago: p,
+      ingreso: (c?.seccion || p.seccion) === 'ingresos',
+      soloLectura: !c,
+    });
+  }
+  const t = (i) => (i.o.fecha ? i.o.fecha.getTime() : Infinity);
+  return items.sort((a, b) => t(a) - t(b) || Number(b.ingreso) - Number(a.ingreso));
+}
+
+function vistaHistorial() {
+  const items = itemsDelMes();
+  const monto = (i) => Number(i.pago ? i.pago.monto : i.c.monto) || 0;
+  const suma = (f) => items.filter(f).reduce((s, i) => s + monto(i), 0);
+  const esperadoEntra = suma((i) => i.ingreso);
+  const esperadoSale = suma((i) => !i.ingreso);
+  const cobrado = suma((i) => i.ingreso && i.pago);
+  const pagado = suma((i) => !i.ingreso && i.pago);
+  const hoy0 = new Date();
+  hoy0.setHours(0, 0, 0, 0);
+  const atrasados = items.filter((i) => !i.pago && i.vence < hoy0);
+  const porVenir = items.filter((i) => !i.pago && !(i.vence < hoy0));
+  const hechos = items.filter((i) => i.pago);
+  const hoy = new Date();
+  const esEste = st.mes.getFullYear() === hoy.getFullYear() && st.mes.getMonth() === hoy.getMonth();
+  const titulo = `${capital(C.NOMBRES_MES[st.mes.getMonth()])} ${st.mes.getFullYear()}`;
+
+  const lista = (arr) => `<ul class="pagos">${arr.map(filaPago).join('')}</ul>`;
+  const grupo = (clave, titulo, arr, abierto, clase = '') => {
+    if (!arr.length) return '';
+    const open = clave in st.plegado ? st.plegado[clave] : abierto;
+    return `<details class="grupo ${clase}" data-grupo="${clave}" ${open ? 'open' : ''}>
+      <summary><h3 class="dia">${titulo} (${arr.length})</h3></summary>${lista(arr)}</details>`;
+  };
+  const bitacora = st.bitacoraError
+    ? `<p class="nota">La bitácora necesita las reglas nuevas de Firestore (ver README). Lo demás funciona normal.</p>`
+    : st.bitacora.length
+      ? `<ul class="bitacora">${st.bitacora
+          .map(
+            (e) => `<li><div><b>${esc(e.por)}</b> ${esc(e.texto)}</div>
+            <small>${e.cuando ? `${esc(C.fechaCorta(e.cuando))} · ${e.cuando.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}` : ''}</small></li>`,
+          )
+          .join('')}</ul>
+        ${st.bitacoraMas ? '<button class="agregar" data-accion="mas-bitacora">Ver más</button>' : ''}`
+      : `<p class="nota">Aquí aparecerá cada cambio: quién lo hizo, cuándo y qué había antes.</p>`;
+
+  return `<section class="historial">
+    <div class="navsem">
+      <button class="icono" data-accion="mes" data-delta="-1" aria-label="Mes anterior">‹</button>
+      <div><div class="titsem">${esc(titulo)}</div>
+        ${esEste ? '<div class="sub">Este mes</div>' : '<button class="link" data-accion="este-mes">Ir a este mes</button>'}</div>
+      <button class="icono" data-accion="mes" data-delta="1" aria-label="Mes siguiente">›</button>
+    </div>
+    <div class="tarjetas">
+      <div class="tarjeta"><span>Entró</span><b class="pos">${C.dinero(cobrado)}</b><small>de ${C.dinero(esperadoEntra)}</small></div>
+      <div class="tarjeta"><span>Salió</span><b>${C.dinero(pagado)}</b><small>de ${C.dinero(esperadoSale)}</small></div>
+      <div class="tarjeta"><span>Balance real</span><b class="${cobrado - pagado >= 0 ? 'pos' : 'neg'}">${C.dinero(cobrado - pagado)}</b><small>cobrado − pagado</small></div>
+    </div>
+    ${grupo('atrasados', 'Atrasados', atrasados, true, 'atrasados')}
+    ${grupo('porvenir', 'Por venir', porVenir, !atrasados.length)}
+    ${grupo('hechos', 'Cobrados y pagados', hechos, true)}
+    ${items.length ? '' : '<p class="nota">No hay movimientos en este mes.</p>'}
+    <div class="cabsec bit"><h2>Bitácora de cambios</h2></div>
+    ${bitacora}
+  </section>`;
 }
 
 // ---------- Presupuesto
@@ -410,7 +556,10 @@ function vistaAjustes() {
     <div class="caja">
       <h2>Datos</h2>
       <button class="boton" data-accion="importar">Importar desde Google Sheets</button>
-      <button class="boton sec" data-accion="exportar">Exportar CSV (para abrir en Sheets)</button>
+      <button class="boton sec" data-accion="exportar">Exportar presupuesto (CSV)</button>
+      ${be.obtenerPagos ? '<button class="boton sec" data-accion="exportar-pagos">Exportar pagos marcados (CSV)</button>' : ''}
+      <button class="boton sec" data-accion="exportar-bitacora">Exportar bitácora (CSV)</button>
+      <p class="nota">Los archivos CSV se abren en Google Sheets o Excel.</p>
     </div>
     ${
       local
@@ -622,6 +771,15 @@ function dialogoRevisarImport(lista) {
 
 // ------------------------------------------------------------------ acciones
 
+function descargar(nombre, texto) {
+  const blob = new Blob(['\ufeff' + texto], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${nombre}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 const acciones = {
   tab(b) {
     localStorage.setItem('tab', b.dataset.tab);
@@ -642,8 +800,33 @@ const acciones = {
   marcar(b) {
     const c = st.conceptos.find((x) => x.id === b.dataset.id);
     if (!c) return;
+    const periodo = b.dataset.periodo;
+    const id = C.idPago(c.id, periodo);
+    const anterior = st.pagos.get(id) || st.pagosMes.get(id);
     const pagado = b.getAttribute('aria-pressed') !== 'true';
-    intentar(() => be.marcarPago(st.hogar.id, c.id, b.dataset.periodo, pagado, Number(c.monto) || 0));
+    const ingreso = c.seccion === 'ingresos';
+    const monto = pagado ? Number(c.monto) || 0 : Number(anterior?.monto ?? c.monto) || 0;
+    const verbo = pagado
+      ? ingreso ? 'marcó como cobrado' : 'marcó como pagado'
+      : ingreso ? 'desmarcó el cobro de' : 'desmarcó el pago de';
+    intentar(() =>
+      be.marcarPago(st.hogar.id, { conceptoId: c.id, periodo, monto, nombre: c.nombre, seccion: c.seccion }, pagado, {
+        tipo: pagado ? 'pago-marcado' : 'pago-desmarcado',
+        texto: `${verbo} «${c.nombre}» (${C.dinero(monto)} · ${C.describirPeriodo(periodo)})`,
+      }),
+    );
+  },
+  mes(b) {
+    set({ mes: new Date(st.mes.getFullYear(), st.mes.getMonth() + Number(b.dataset.delta), 1), pagosMes: new Map() });
+    escucharMes();
+  },
+  'este-mes'() {
+    set({ mes: new Date(new Date().getFullYear(), new Date().getMonth(), 1), pagosMes: new Map() });
+    escucharMes();
+  },
+  'mas-bitacora'() {
+    st.limiteBitacora += 50;
+    escucharBitacora();
   },
   editar(b) {
     const c = st.conceptos.find((x) => x.id === b.dataset.id);
@@ -654,16 +837,20 @@ const acciones = {
   },
   importar: dialogoImportar,
   exportar() {
-    const blob = new Blob(['﻿' + C.exportarCSV(st.conceptos)], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `presupuesto-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    descargar('presupuesto', C.exportarCSV(st.conceptos));
+  },
+  'exportar-pagos'() {
+    intentar(async () => descargar('pagos', C.exportarPagosCSV(await be.obtenerPagos(st.hogar.id), st.conceptos)));
+  },
+  'exportar-bitacora'() {
+    intentar(async () => descargar('bitacora', C.exportarBitacoraCSV(await be.obtenerBitacora(st.hogar.id))));
   },
   quitar(b) {
     if (confirm(`¿Quitar a ${b.dataset.email} del hogar? Ya no podrá ver los datos.`))
-      intentar(() => be.quitarMiembro(st.hogar.id, b.dataset.email), 'Listo');
+      intentar(
+        () => be.quitarMiembro(st.hogar.id, b.dataset.email, { tipo: 'miembro-quitado', texto: `quitó el acceso a ${b.dataset.email}` }),
+        'Listo',
+      );
   },
   salir() {
     intentar(() => be.salir());
@@ -718,14 +905,19 @@ const formularios = {
   },
   renombrar(f) {
     intentar(async () => {
-      await be.renombrarHogar(st.hogar.id, f.nombre.value.trim());
+      const nombre = f.nombre.value.trim();
+      if (nombre !== st.hogar.nombre)
+        await be.renombrarHogar(st.hogar.id, nombre, {
+          tipo: 'hogar-renombrado',
+          texto: `cambió el nombre del hogar: «${st.hogar.nombre}» → «${nombre}»`,
+        });
       limpiarBorrador('renombrar');
     }, 'Nombre guardado');
   },
   invitar(f) {
     const email = f.email.value.trim().toLowerCase();
     intentar(async () => {
-      await be.agregarMiembro(st.hogar.id, email);
+      await be.agregarMiembro(st.hogar.id, email, { tipo: 'miembro-agregado', texto: `dio acceso a ${email}` });
       limpiarBorrador('invitar');
       f.reset();
     }, `Listo. ${email} ya puede entrar.`);
@@ -733,7 +925,20 @@ const formularios = {
   concepto(f) {
     const c = leerConcepto(f);
     dlg.close();
-    intentar(() => be.guardarConcepto(st.hogar.id, c));
+    const anterior = st.conceptos.find((x) => x.id === c.id);
+    const desc = (x) => `${C.dinero(x.monto)} ${C.FRECUENCIAS[x.frecuencia].nombre.toLowerCase()}`;
+    let nota = null;
+    if (!anterior) nota = { tipo: 'concepto-creado', texto: `agregó «${c.nombre}» (${desc(c)})` };
+    else {
+      const cambios = C.cambiosConcepto(anterior, c);
+      if (cambios.length)
+        nota = {
+          tipo: 'concepto-editado',
+          texto: `cambió «${anterior.nombre}»: ${cambios.map((x) => `${x.campo} ${x.antes} → ${x.despues}`).join('; ')}`,
+          cambios,
+        };
+    }
+    intentar(() => be.guardarConcepto(st.hogar.id, c, nota));
   },
   'revisar-import'(f) {
     dialogoRevisarImport(C.importarDesdeHoja(f.texto.value));
@@ -745,8 +950,11 @@ const formularios = {
     const base = reemplazar ? 0 : Math.max(0, ...st.conceptos.map((c) => c.orden ?? 0));
     const lista = elegidos.map((c, i) => ({ ...c, orden: base + i + 1 }));
     intentar(async () => {
-      if (reemplazar) for (const c of st.conceptos) await be.borrarConcepto(st.hogar.id, c.id);
-      await be.guardarVarios(st.hogar.id, lista);
+      const borrar = reemplazar ? st.conceptos.map((c) => c.id) : [];
+      await be.importar(st.hogar.id, lista, borrar, {
+        tipo: 'importacion',
+        texto: `importó ${lista.length} conceptos desde Google Sheets${borrar.length ? ` y borró los ${borrar.length} anteriores` : ''}`,
+      });
     }, `Se importaron ${lista.length} conceptos`);
   },
 };
@@ -774,10 +982,25 @@ dlg.addEventListener('click', (e) => {
     const f = dlg.querySelector('form');
     if (confirm(`¿Borrar "${f.nombre.value}"?`)) {
       dlg.close();
-      intentar(() => be.borrarConcepto(st.hogar.id, f.dataset.id));
+      const c = st.conceptos.find((x) => x.id === f.dataset.id);
+      intentar(() =>
+        be.borrarConcepto(st.hogar.id, f.dataset.id, {
+          tipo: 'concepto-borrado',
+          texto: `borró «${c?.nombre}» (${C.dinero(c?.monto)} ${C.FRECUENCIAS[c?.frecuencia]?.nombre.toLowerCase() || ''})`,
+        }),
+      );
     }
   }
 });
+
+raiz.addEventListener(
+  'toggle',
+  (e) => {
+    const g = e.target.closest?.('details[data-grupo]');
+    if (g) st.plegado[g.dataset.grupo] = g.open;
+  },
+  true,
+);
 
 window.addEventListener('online', () => set({ online: true }));
 window.addEventListener('offline', () => set({ online: false }));
@@ -806,7 +1029,7 @@ document.addEventListener('visibilitychange', () => {
   }
   be.alCambiarUsuario((u) => {
     borradores.clear();
-    cortar('hogares', 'conceptos', 'pagos');
+    cortar('hogares', 'conceptos', 'pagos', 'pagosMes', 'bitacora');
     datosDe = null;
     set({ user: u, cargando: false, hogares: null, hogar: null, conceptos: [], pagos: new Map(), error: '' });
     if (u?.verificado) escucharHogares();

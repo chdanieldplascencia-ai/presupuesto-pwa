@@ -55,6 +55,20 @@ service cloud.firestore {
         allow create, update: if esMiembro(hid) && conceptoValido(request.resource.data);
       }
 
+      // Bitácora: solo se agregan entradas. Cada una lleva el correo real de quien la
+      // escribe y la hora del servidor; nadie (ni el administrador) puede editarlas ni borrarlas.
+      match /bitacora/{bid} {
+        allow read: if esMiembro(hid);
+        allow create: if esMiembro(hid)
+          && request.resource.data.keys().hasOnly(['tipo', 'texto', 'conceptoId', 'periodo', 'monto',
+                                                   'cambios', 'por', 'porEmail', 'cuando'])
+          && request.resource.data.tipo is string && request.resource.data.tipo.size() <= 40
+          && request.resource.data.texto is string && request.resource.data.texto.size() <= 1000
+          && request.resource.data.porEmail == miCorreo()
+          && request.resource.data.cuando == request.time;
+        allow update, delete: if false;
+      }
+
       match /pagos/{pid} {
         allow read, delete: if esMiembro(hid);
         allow create, update: if esMiembro(hid)

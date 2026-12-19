@@ -306,3 +306,114 @@ export function ordenar(conceptos) {
       String(a.nombre).localeCompare(String(b.nombre), 'es'),
   );
 }
+
+// ---------- Historial
+
+export const NOMBRES_MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** Lunes de una semana ISO ("2026-W51"). */
+export function lunesDeSemanaISO(clave) {
+  const [, y, w] = clave.match(/^(\d{4})-W(\d{2})$/).map(Number);
+  return sumarDias(lunesDe(new Date(y, 0, 4)), (w - 1) * 7);
+}
+
+/** Texto legible de una clave de periodo: semana, mes o quincena. */
+export function describirPeriodo(periodo) {
+  if (/^\d{4}-W\d{2}$/.test(periodo)) return `semana del ${fechaCorta(lunesDeSemanaISO(periodo))}`;
+  const m = periodo.match(/^(\d{4})-(\d{2})(?:-Q([12]))?$/);
+  if (!m) return periodo;
+  const mes = `${NOMBRES_MES[+m[2] - 1]} ${m[1]}`;
+  return m[3] ? `${m[3] === '1' ? '1ª' : '2ª'} quincena de ${mes}` : mes;
+}
+
+function semanasQueTocan(y, m) {
+  const ultimo = new Date(y, m + 1, 0);
+  const lunes = [];
+  for (let l = lunesDe(new Date(y, m, 1)); l <= ultimo; l = sumarDias(l, 7)) lunes.push(l);
+  return lunes;
+}
+
+/** Claves de periodo a consultar para un mes (semanas que lo tocan + mes + quincenas). */
+export function periodosDeMes(y, m) {
+  const k = claveMes(new Date(y, m, 1));
+  return [...semanasQueTocan(y, m).map(semanaISO), k, `${k}-Q1`, `${k}-Q2`];
+}
+
+/** ¿El periodo pertenece a este mes? (una semana pertenece al mes de su jueves, como en ISO) */
+export function periodoEnMes(periodo, y, m) {
+  if (/^\d{4}-W\d{2}$/.test(periodo)) {
+    const jueves = sumarDias(lunesDeSemanaISO(periodo), 3);
+    return jueves.getFullYear() === y && jueves.getMonth() === m;
+  }
+  return periodo.startsWith(claveMes(new Date(y, m, 1)));
+}
+
+/**
+ * Todos los pagos que tocan a un concepto en un mes, sin repetir periodo.
+ * Con fecha: los que caen dentro del mes. Sin día fijo: los periodos del mes.
+ */
+export function ocurrenciasDelMes(c, y, m) {
+  const vistos = new Set();
+  const out = [];
+  for (const lunes of semanasQueTocan(y, m)) {
+    for (const o of ocurrencias(c, lunes)) {
+      const fecha = o.desde || o.fecha;
+      const enMes = fecha ? fecha.getFullYear() === y && fecha.getMonth() === m : periodoEnMes(o.periodo, y, m);
+      if (!enMes || vistos.has(o.periodo)) continue;
+      vistos.add(o.periodo);
+      out.push({ ...o, fecha, lunes });
+    }
+  }
+  return out;
+}
+
+/** Lista de cambios entre dos versiones de un concepto, en palabras. */
+export function cambiosConcepto(antes, despues) {
+  const seccion = (id) => SECCIONES.find((s) => s.id === id)?.titulo || id;
+  const campos = [
+    ['nombre', 'nombre', (c) => c.nombre],
+    ['seccion', 'sección', (c) => seccion(c.seccion)],
+    ['monto', 'monto', (c) => dinero(c.monto)],
+    ['frecuencia', 'frecuencia', (c) => FRECUENCIAS[c.frecuencia]?.nombre.toLowerCase()],
+    ['pago', 'día de pago', (c) => describirPago(c.pago) || 'sin día fijo'],
+  ];
+  return campos
+    .map(([campo, etiqueta, f]) => ({ campo: etiqueta, antes: f(antes), despues: f(despues) }))
+    .filter((x) => x.antes !== x.despues);
+}
+
+const csv = (filas) =>
+  filas.map((f) => f.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+const fechaHora = (d) =>
+  d instanceof Date && !isNaN(d)
+    ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    : '';
+
+/** CSV de todos los pagos marcados. `conceptos` sirve para poner el nombre si el pago no lo trae. */
+export function exportarPagosCSV(pagos, conceptos) {
+  const porId = Object.fromEntries(conceptos.map((c) => [c.id, c]));
+  const filas = [...pagos]
+    .sort((a, b) => String(a.periodo).localeCompare(String(b.periodo)) || (a.actualizado ?? 0) - (b.actualizado ?? 0))
+    .map((p) => {
+      const c = porId[p.conceptoId];
+      const seccion = p.seccion || c?.seccion;
+      return [
+        p.periodo,
+        describirPeriodo(p.periodo),
+        p.nombre || c?.nombre || '(concepto borrado)',
+        SECCIONES.find((s) => s.id === seccion)?.titulo || '',
+        (Number(p.monto) || 0).toFixed(2),
+        seccion === 'ingresos' ? 'Cobrado' : 'Pagado',
+        p.actualizadoPor,
+        fechaHora(p.actualizado),
+      ];
+    });
+  return csv([['Periodo', 'Descripción del periodo', 'Concepto', 'Sección', 'Monto', 'Estado', 'Marcado por', 'Fecha'], ...filas]);
+}
+
+export function exportarBitacoraCSV(entradas) {
+  return csv([
+    ['Fecha', 'Quién', 'Correo', 'Acción', 'Detalle'],
+    ...entradas.map((e) => [fechaHora(e.cuando), e.por, e.porEmail, e.tipo, e.texto]),
+  ]);
+}

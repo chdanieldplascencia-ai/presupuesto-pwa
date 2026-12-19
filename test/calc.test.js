@@ -108,3 +108,49 @@ test('CSV con encabezado y una fila por concepto', () => {
   assert.match(csv.split('\r\n')[0], /Concepto/);
   assert.equal(csv.split('\r\n').length, lista.length + 1);
 });
+
+test('describirPeriodo', () => {
+  assert.equal(C.describirPeriodo('2026-W51'), 'semana del lun 14 dic');
+  assert.equal(C.describirPeriodo('2026-W53'), 'semana del lun 28 dic');
+  assert.equal(C.describirPeriodo('2027-01'), 'enero 2027');
+  assert.equal(C.describirPeriodo('2026-12-Q2'), '2ª quincena de diciembre 2026');
+});
+
+test('ocurrencias de un mes completo', () => {
+  const de = (c) => C.ocurrenciasDelMes(c, 2026, 11).map((o) => [o.fecha && o.fecha.getDate(), o.periodo]);
+  // Gasolina cada lunes: 7, 14, 21 y 28 de diciembre 2026 (no el 30 de noviembre)
+  assert.deepEqual(de(buscar('Gasolina')).map((x) => x[0]), [7, 14, 21, 28]);
+  // Despensa semanal sin día: una por cada semana cuyo jueves cae en diciembre
+  assert.deepEqual(de(buscar('Despensa')).map((x) => x[1]), ['2026-W49', '2026-W50', '2026-W51', '2026-W52', '2026-W53']);
+  // Escuela del 1 al 10: una sola vez, aunque toque dos semanas
+  assert.deepEqual(de(buscar('Escuela')), [[1, '2026-12']]);
+  assert.deepEqual(de(buscar('Sueldo B')), [[15, '2026-12-Q1'], [31, '2026-12-Q2']]);
+  assert.deepEqual(de(buscar('Luz')), [[null, '2026-12']]);
+  // Agua del sábado 2 de enero 2027 es de enero aunque su semana (W53) sea de diciembre
+  assert.ok(C.ocurrenciasDelMes(buscar('Agua'), 2027, 0).some((o) => o.periodo === '2026-W53' && o.fecha.getDate() === 2));
+  assert.ok(C.periodosDeMes(2027, 0).includes('2026-W53'));
+  assert.ok(!C.periodoEnMes('2026-W53', 2027, 0));
+});
+
+test('cambios de un concepto en palabras', () => {
+  const antes = { nombre: 'Luz', seccion: 'fijos', monto: 260, frecuencia: 'mensual', pago: { tipo: 'libre', texto: 'Cada mes' } };
+  const despues = { ...antes, monto: 300, pago: { tipo: 'mes', dia: 10 } };
+  assert.deepEqual(C.cambiosConcepto(antes, despues), [
+    { campo: 'monto', antes: '$260.00', despues: '$300.00' },
+    { campo: 'día de pago', antes: 'Cada mes', despues: 'Día 10 de cada mes' },
+  ]);
+  assert.deepEqual(C.cambiosConcepto(antes, { ...antes }), []);
+});
+
+test('CSV de pagos y de bitácora', () => {
+  const pagos = [
+    { conceptoId: 'x', periodo: '2026-12', monto: 260, nombre: 'Luz', seccion: 'fijos', actualizadoPor: 'Ana', actualizado: new Date(2026, 11, 3, 9, 5) },
+    { conceptoId: 'borrado', periodo: '2026-W51', monto: 50, actualizadoPor: 'Beto' },
+  ];
+  const filas = C.exportarPagosCSV(pagos, []).split('\r\n');
+  assert.equal(filas.length, 3);
+  assert.equal(filas[1], '"2026-12","diciembre 2026","Luz","Gastos fijos","260.00","Pagado","Ana","2026-12-03 09:05"');
+  assert.match(filas[2], /concepto borrado/);
+  const b = C.exportarBitacoraCSV([{ cuando: new Date(2026, 11, 3, 9, 5), por: 'Ana', porEmail: 'a@x', tipo: 'pago-marcado', texto: 'marcó "Luz"' }]);
+  assert.ok(b.includes('"marcó ""Luz"""'));
+});
