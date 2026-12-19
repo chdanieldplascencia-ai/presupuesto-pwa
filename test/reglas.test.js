@@ -3,7 +3,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import {
-  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, arrayUnion,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, arrayUnion, arrayRemove,
 } from 'firebase/firestore';
 
 let env;
@@ -52,15 +52,41 @@ test('la búsqueda "mis hogares" funciona y no deja listar los de otros', async 
   await assertFails(getDocs(query(collection(db(X), 'hogares'), where('miembros', 'array-contains', A))));
 });
 
-test('crear hogar solo si me incluyo', async () => {
-  await assertSucceeds(setDoc(doc(db(X), 'hogares/h2'), { nombre: 'Mía', miembros: [X] }));
-  await assertFails(setDoc(doc(db(X), 'hogares/h3'), { nombre: 'Trampa', miembros: [A] }));
+test('crear hogar: me incluyo y quedo como administrador', async () => {
+  await assertSucceeds(setDoc(doc(db(X), 'hogares/h2'), { nombre: 'Mía', admin: X, miembros: [X] }));
+  await assertFails(setDoc(doc(db(X), 'hogares/h3'), { nombre: 'Trampa', admin: X, miembros: [A] }));
+  await assertFails(setDoc(doc(db(X), 'hogares/h4'), { nombre: 'Ajena', admin: A, miembros: [X, A] }));
+  await assertFails(setDoc(doc(db(X), 'hogares/h5'), { nombre: 'Sin admin', miembros: [X] }));
 });
 
-test('invitar a la pareja; un extraño no puede meterse solo', async () => {
+test('hogar sin campo admin: el primer correo es el administrador', async () => {
+  // h1 = { miembros: [A, B] } sin "admin" (como los hogares creados antes de este cambio)
   await assertSucceeds(updateDoc(doc(db(A), 'hogares/h1'), { miembros: arrayUnion('c@ejemplo.com') }));
+  await assertSucceeds(updateDoc(doc(db(A), 'hogares/h1'), { miembros: arrayRemove('c@ejemplo.com') }));
+  await assertSucceeds(updateDoc(doc(db(A), 'hogares/h1'), { miembros: arrayRemove(B) }));
+});
+
+test('el invitado no puede quitar al administrador ni agregar o quitar a nadie', async () => {
+  await assertFails(updateDoc(doc(db(B), 'hogares/h1'), { miembros: arrayRemove(A) }));
+  await assertFails(updateDoc(doc(db(B), 'hogares/h1'), { miembros: [B] }));
+  await assertFails(updateDoc(doc(db(B), 'hogares/h1'), { miembros: [B, A] })); // reordenar para volverse "primero"
+  await assertFails(updateDoc(doc(db(B), 'hogares/h1'), { miembros: arrayUnion('c@ejemplo.com') }));
+  await assertFails(updateDoc(doc(db(B), 'hogares/h1'), { admin: B }));
+  await assertSucceeds(updateDoc(doc(db(B), 'hogares/h1'), { nombre: 'Casa nueva' }));
+});
+
+test('hogar con campo admin: igual, y el admin no puede quitarse ni cederse', async () => {
+  await env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), 'hogares/h9'), { nombre: 'Casa', admin: A, miembros: [B, A] }),
+  );
+  await assertFails(updateDoc(doc(db(B), 'hogares/h9'), { miembros: arrayRemove(A) }));
+  await assertSucceeds(updateDoc(doc(db(A), 'hogares/h9'), { miembros: arrayUnion('c@ejemplo.com') }));
+  await assertFails(updateDoc(doc(db(A), 'hogares/h9'), { miembros: arrayRemove(A) }));
+  await assertFails(updateDoc(doc(db(A), 'hogares/h9'), { admin: B }));
+});
+
+test('un extraño no puede meterse solo ni borrar el hogar', async () => {
   await assertFails(updateDoc(doc(db(X), 'hogares/h1'), { miembros: arrayUnion(X) }));
-  await assertFails(updateDoc(doc(db(A), 'hogares/h1'), { miembros: [B] })); // no se puede quitar a sí misma
   await assertFails(deleteDoc(doc(db(A), 'hogares/h1')));
 });
 

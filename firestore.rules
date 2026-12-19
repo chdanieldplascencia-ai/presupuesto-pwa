@@ -21,19 +21,33 @@ service cloud.firestore {
     function miembrosValidos(m) {
       return m is list && m.size() >= 1 && m.size() <= 6 && miCorreo() in m;
     }
+    // El administrador es quien creó el hogar (campo "admin"). En hogares creados antes
+    // de existir ese campo, es el primer correo de la lista de miembros.
+    function adminDe(h) {
+      return h.get('admin', h.miembros[0]);
+    }
 
     match /hogares/{hid} {
       allow read: if conSesion() && miCorreo() in resource.data.miembros;
       allow create: if conSesion()
-        && request.resource.data.keys().hasOnly(['nombre', 'miembros', 'creado'])
+        && request.resource.data.keys().hasOnly(['nombre', 'admin', 'miembros', 'creado'])
         && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 60
+        && request.resource.data.admin == miCorreo()
         && miembrosValidos(request.resource.data.miembros);
-      // Un miembro puede renombrar el hogar e invitar o quitar a otros, pero no a sí mismo
-      // (así nadie deja el hogar sin dueño por accidente).
+      // Cualquier miembro puede cambiar el nombre del hogar.
+      // Solo el administrador puede agregar o quitar personas, y nadie puede quitarlo a él
+      // ni cambiar quién es el administrador.
       allow update: if conSesion() && miCorreo() in resource.data.miembros
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'miembros'])
         && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 60
-        && miembrosValidos(request.resource.data.miembros);
+        && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre'])
+          || (
+            miCorreo() == adminDe(resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'miembros'])
+            && miembrosValidos(request.resource.data.miembros)
+            && adminDe(request.resource.data) == adminDe(resource.data)
+          )
+        );
       allow delete: if false;
 
       match /conceptos/{cid} {

@@ -90,7 +90,7 @@ async function crearNube() {
       );
     },
     async crearHogar(nombre, email) {
-      await F.addDoc(col('hogares'), { nombre, miembros: [email], creado: F.serverTimestamp() });
+      await F.addDoc(col('hogares'), { nombre, admin: email, miembros: [email], creado: F.serverTimestamp() });
     },
     async renombrarHogar(hid, nombre) {
       await F.updateDoc(ref('hogares', hid), { nombre });

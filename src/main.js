@@ -367,13 +367,20 @@ function vistaPresupuesto() {
 
 // ---------- Ajustes
 
+// El administrador es quien creó el hogar. Los hogares creados antes de existir el campo
+// "admin" no lo traen: ahí es el primer correo de la lista (las reglas usan el mismo criterio).
+const adminDe = (h) => h?.admin || h?.miembros?.[0] || '';
+
 function vistaAjustes() {
   const local = be.modo === 'local';
+  const admin = adminDe(st.hogar);
+  const soyAdmin = st.user.email === admin;
   const miembros = (st.hogar.miembros || [])
-    .map(
-      (m) => `<li><span>${esc(m)}${m === st.user.email ? ' <em>(tú)</em>' : ''}</span>
-      ${m !== st.user.email ? `<button class="link peligro" data-accion="quitar" data-email="${esc(m)}">Quitar</button>` : ''}</li>`,
-    )
+    .map((m) => {
+      const etiquetas = [m === admin && 'administrador', m === st.user.email && 'tú'].filter(Boolean).join(', ');
+      return `<li><span>${esc(m)}${etiquetas ? ` <em>(${etiquetas})</em>` : ''}</span>
+      ${soyAdmin && m !== admin ? `<button class="link peligro" data-accion="quitar" data-email="${esc(m)}">Quitar</button>` : ''}</li>`;
+    })
     .join('');
 
   return `<section class="ajustes">
@@ -389,11 +396,15 @@ function vistaAjustes() {
       </form>
       <h3>Quiénes tienen acceso</h3>
       <ul class="miembros">${miembros}</ul>
-      <form data-form="invitar" class="enlinea">
+      ${
+        soyAdmin
+          ? `<form data-form="invitar" class="enlinea">
         <input name="email" type="email" placeholder="correo de tu pareja" required autocomplete="off">
         <button class="boton">Agregar</button>
       </form>
-      <p class="nota">Esa persona entra a la app con ese correo (Google o correo y contraseña) y verá este hogar.</p>
+      <p class="nota">Esa persona entra a la app con ese correo (Google o correo y contraseña) y verá este hogar.</p>`
+          : `<p class="nota">Solo el administrador (${esc(admin)}) puede agregar o quitar personas.</p>`
+      }
     </div>`
     }
     <div class="caja">
