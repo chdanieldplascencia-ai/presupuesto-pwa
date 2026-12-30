@@ -8,6 +8,7 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false, // el registro lo hace main.js (y no lo hace en la vista previa)
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Presupuesto semanal',

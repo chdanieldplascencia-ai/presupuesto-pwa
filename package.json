@@ -9,7 +9,8 @@
     "test": "node --test test/calc.test.js",
     "test:reglas": "firebase emulators:exec --only firestore --project demo-presupuesto \"node --test test/reglas.test.js\"",
     "dev:emulador": "firebase emulators:exec --only auth,firestore --project demo-presupuesto \"VITE_EMULADOR=1 vite\"",
-    "deploy": "vite build && firebase deploy --only hosting,firestore:rules"
+    "deploy": "vite build && firebase deploy --only hosting,firestore:rules",
+    "build:vista": "VITE_VISTA=1 vite build --outDir dist-vista"
   },
   "license": "UNLICENSED",
   "dependencies": {

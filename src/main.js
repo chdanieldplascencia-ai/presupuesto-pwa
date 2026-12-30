@@ -1,9 +1,10 @@
 import './styles.css';
-import { registerSW } from 'virtual:pwa-register';
 import * as C from './calc.js';
 import { crearBackend } from './store.js';
 
-registerSW({ immediate: true });
+// VISTA = la copia de demostración que se abre dentro de Claude (datos de ejemplo, sin Firebase).
+const VISTA = import.meta.env.VITE_VISTA === '1';
+if (!VISTA) import('virtual:pwa-register').then((m) => m.registerSW({ immediate: true })).catch(() => {});
 
 const raiz = document.getElementById('app');
 const dlg = document.getElementById('dialogo');
@@ -233,6 +234,7 @@ function pintar(contenido) {
 }
 
 function estadoSync() {
+  if (be.modo === 'vista') return { clase: 'local', texto: 'Vista previa · datos de ejemplo' };
   if (be.modo === 'local') return { clase: 'local', texto: 'Solo este dispositivo' };
   if (!st.online) return { clase: 'off', texto: 'Sin conexión · se guarda al volver' };
   if (st.meta?.pendiente) return { clase: 'pend', texto: 'Guardando…' };
@@ -241,7 +243,14 @@ function estadoSync() {
 
 function encabezado() {
   const s = estadoSync();
-  return `<header class="barra">
+  const quien = (id, nombre, rol) =>
+    `<button data-accion="ver-como" data-quien="${id}" class="${st.user.uid === id ? 'activo' : ''}">${nombre} <small>${rol}</small></button>`;
+  const barraVista =
+    be.modo === 'vista'
+      ? `<div class="vista-barra"><span>Vista previa con datos de ejemplo. Ver como:</span>
+          ${quien('christian', 'Christian', 'administrador')}${quien('sandra', 'Sandra', 'invitada')}</div>`
+      : '';
+  return `${barraVista}<header class="barra">
     <div>
       <div class="hogar">${esc(st.hogar.nombre)}</div>
       <div class="sync ${s.clase}"><i></i>${esc(s.texto)}</div>
@@ -771,7 +780,38 @@ function dialogoRevisarImport(lista) {
 
 // ------------------------------------------------------------------ acciones
 
+// Confirmación propia: algunos visores (como la vista previa dentro de Claude) bloquean confirm().
+function confirmar(texto, boton) {
+  return new Promise((listo) => {
+    let d = document.getElementById('confirmar');
+    if (!d) {
+      d = document.createElement('dialog');
+      d.id = 'confirmar';
+      document.body.append(d);
+    }
+    d.innerHTML = `<div class="formulario"><p class="pregunta">${esc(texto)}</p>
+      <div class="acciones"><span></span><span>
+        <button type="button" class="boton sec" data-r="0">Cancelar</button>
+        <button type="button" class="boton rojo" data-r="1">${esc(boton)}</button></span></div></div>`;
+    let hecho = false;
+    const fin = (v) => {
+      if (hecho) return;
+      hecho = true;
+      if (d.open) d.close();
+      listo(v);
+    };
+    d.onclick = (e) => {
+      const b = e.target.closest('[data-r]');
+      if (b) fin(b.dataset.r === '1');
+      else if (e.target === d) fin(false);
+    };
+    d.onclose = () => fin(false);
+    d.showModal();
+  });
+}
+
 function descargar(nombre, texto) {
+  if (VISTA) return aviso('En la vista previa no se descargan archivos; en la app real sí.');
   const blob = new Blob(['\ufeff' + texto], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -845,12 +885,13 @@ const acciones = {
   'exportar-bitacora'() {
     intentar(async () => descargar('bitacora', C.exportarBitacoraCSV(await be.obtenerBitacora(st.hogar.id))));
   },
-  quitar(b) {
-    if (confirm(`¿Quitar a ${b.dataset.email} del hogar? Ya no podrá ver los datos.`))
-      intentar(
-        () => be.quitarMiembro(st.hogar.id, b.dataset.email, { tipo: 'miembro-quitado', texto: `quitó el acceso a ${b.dataset.email}` }),
-        'Listo',
-      );
+  async quitar(b) {
+    const email = b.dataset.email;
+    if (!(await confirmar(`¿Quitar a ${email} del hogar? Ya no podrá ver los datos.`, 'Quitar'))) return;
+    intentar(() => be.quitarMiembro(st.hogar.id, email, { tipo: 'miembro-quitado', texto: `quitó el acceso a ${email}` }), 'Listo');
+  },
+  'ver-como'(b) {
+    be.verComo?.(b.dataset.quien);
   },
   salir() {
     intentar(() => be.salir());
@@ -964,13 +1005,28 @@ raiz.addEventListener('click', (e) => {
   if (b && acciones[b.dataset.accion]) acciones[b.dataset.accion](b, e);
 });
 
+// Los formularios se mandan con clic en su botón o Enter, sin el envío del navegador:
+// algunos visores (como la vista previa dentro de Claude) no lo permiten.
+function enviar(f) {
+  if (!f || !formularios[f.dataset.form] || !f.reportValidity()) return;
+  formularios[f.dataset.form](f);
+}
 for (const el of [raiz, dlg]) {
-  el.addEventListener('submit', (e) => {
-    const f = e.target.closest('form[data-form]');
-    if (!f || !formularios[f.dataset.form]) return;
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    const f = b?.closest('form[data-form]');
+    if (!f || b.type !== 'submit') return;
     e.preventDefault();
-    formularios[f.dataset.form](f);
+    enviar(f);
   });
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.target.tagName !== 'INPUT') return;
+    const f = e.target.closest('form[data-form]');
+    if (!f) return;
+    e.preventDefault();
+    enviar(f);
+  });
+  el.addEventListener('submit', (e) => e.preventDefault());
 }
 
 dlg.addEventListener('click', (e) => {
@@ -980,7 +1036,8 @@ dlg.addEventListener('click', (e) => {
   if (b.dataset.accionDlg === 'cerrar') dlg.close();
   if (b.dataset.accionDlg === 'borrar') {
     const f = dlg.querySelector('form');
-    if (confirm(`¿Borrar "${f.nombre.value}"?`)) {
+    confirmar(`¿Borrar «${f.nombre.value}»?`, 'Borrar').then((si) => {
+      if (!si) return;
       dlg.close();
       const c = st.conceptos.find((x) => x.id === f.dataset.id);
       intentar(() =>
@@ -989,7 +1046,7 @@ dlg.addEventListener('click', (e) => {
           texto: `borró «${c?.nombre}» (${C.dinero(c?.monto)} ${C.FRECUENCIAS[c?.frecuencia]?.nombre.toLowerCase() || ''})`,
         }),
       );
-    }
+    });
   }
 });
 

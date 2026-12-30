@@ -5,11 +5,14 @@ import { firebaseConfig } from './firebase-config.js';
 import { idPago } from './calc.js';
 
 const usarEmulador = import.meta.env.VITE_EMULADOR === '1';
-export const modo = usarEmulador || firebaseConfig.apiKey ? 'nube' : 'local';
+const VISTA = import.meta.env.VITE_VISTA === '1';
+export const modo = VISTA ? 'vista' : usarEmulador || firebaseConfig.apiKey ? 'nube' : 'local';
 
 const nombreDe = (u) => u?.displayName || (u?.email || '').split('@')[0] || 'Alguien';
 
 export async function crearBackend() {
+  // Vista previa: datos de ejemplo en memoria; Firebase ni siquiera se incluye en esa copia.
+  if (import.meta.env.VITE_VISTA === '1') return crearLocal((await import('./vista-demo.js')).datosDemo());
   return modo === 'nube' ? crearNube() : crearLocal();
 }
 
@@ -186,38 +189,95 @@ async function crearNube() {
 
 // ------------------------------------------------------------------ local
 
-function crearLocal() {
+function crearLocal(demo = null) {
   const CLAVE = 'presupuesto-local-v1';
-  const leer = () => ({ conceptos: {}, pagos: {}, bitacora: [], ...JSON.parse(localStorage.getItem(CLAVE) || '{}') });
+  // Con demo, todo vive en memoria y se reinicia al recargar. Sin demo, en localStorage
+  // (si el navegador no lo deja usar, también en memoria).
+  let memoria = demo ? JSON.stringify(demo.datos) : null;
+  const guardado = {
+    get() {
+      if (demo) return memoria;
+      try {
+        return localStorage.getItem(CLAVE);
+      } catch {
+        return memoria;
+      }
+    },
+    set(v) {
+      memoria = v;
+      if (!demo)
+        try {
+          localStorage.setItem(CLAVE, v);
+        } catch {}
+    },
+  };
+  const leer = () => ({ conceptos: {}, pagos: {}, bitacora: [], ...JSON.parse(guardado.get() || '{}') });
   const escuchas = new Set();
   const emitir = () => escuchas.forEach((f) => f());
   const escribir = (fn, nota) => {
     const d = leer();
     fn(d);
-    if (nota) d.bitacora = [{ id: nuevoId(), ...nota, por: 'Tú', cuando: Date.now() }, ...d.bitacora].slice(0, 1000);
-    localStorage.setItem(CLAVE, JSON.stringify(d));
+    if (nota) {
+      const u = usuario();
+      d.bitacora = [{ id: nuevoId(), ...nota, por: u.nombre, porEmail: u.email, cuando: Date.now() }, ...d.bitacora].slice(0, 1000);
+    }
+    guardado.set(JSON.stringify(d));
     emitir();
   };
   // Otra pestaña del mismo navegador cambió los datos.
-  window.addEventListener('storage', (e) => e.key === CLAVE && emitir());
+  if (!demo) window.addEventListener('storage', (e) => e.key === CLAVE && emitir());
   const suscribir = (f) => {
     escuchas.add(f);
     f();
     return () => escuchas.delete(f);
   };
   const nuevoId = () => Math.random().toString(36).slice(2, 12);
-  const firma = () => ({ actualizadoPor: 'Tú', actualizado: Date.now() });
   const conFechas = (x) => ({ ...x, cuando: x.cuando && new Date(x.cuando), actualizado: x.actualizado && new Date(x.actualizado) });
 
+  // Personas y hogar: en la demo hay dos (administrador e invitada) y se puede "ver como" cualquiera.
+  const usuarios = demo?.usuarios || { local: { uid: 'local', email: 'local', nombre: 'Tú', verificado: true } };
+  let actual = Object.keys(usuarios)[0];
+  const usuario = () => usuarios[actual];
+  let alUsuario = null;
+  const hogar = demo?.hogar || { id: 'local', nombre: 'Este dispositivo', miembros: [] };
+  const escuchasHogar = new Set();
+  const cambiarHogar = (fn, nota) => {
+    fn(hogar);
+    escuchasHogar.forEach((f) => f());
+    if (nota) escribir(() => {}, nota);
+  };
+  const firma = () => ({ actualizadoPor: usuario().nombre, actualizado: Date.now() });
+
   return {
-    modo: 'local',
+    modo: demo ? 'vista' : 'local',
     alCambiarUsuario(cb) {
-      cb({ uid: 'local', email: 'local', nombre: 'Tú', verificado: true });
-      return () => {};
+      alUsuario = cb;
+      cb(usuario());
+      return () => (alUsuario = null);
     },
-    alCambiarHogares(_email, cb) {
-      cb([{ id: 'local', nombre: 'Este dispositivo', miembros: [] }]);
-      return () => {};
+    verComo(id) {
+      if (!usuarios[id] || id === actual) return;
+      actual = id;
+      alUsuario?.(usuario());
+    },
+    alCambiarHogares(email, cb) {
+      const f = () => cb(demo && !hogar.miembros.includes(email) ? [] : [{ ...hogar, miembros: [...hogar.miembros] }]);
+      escuchasHogar.add(f);
+      f();
+      return () => escuchasHogar.delete(f);
+    },
+    async crearHogar(nombre, email) {
+      cambiarHogar((h) => Object.assign(h, { nombre, admin: email, miembros: [email] }));
+    },
+    async renombrarHogar(_hid, nombre, nota) {
+      cambiarHogar((h) => (h.nombre = nombre), nota);
+    },
+    async agregarMiembro(_hid, email, nota) {
+      const e = email.toLowerCase().trim();
+      cambiarHogar((h) => !h.miembros.includes(e) && h.miembros.push(e), nota);
+    },
+    async quitarMiembro(_hid, email, nota) {
+      cambiarHogar((h) => (h.miembros = h.miembros.filter((m) => m !== email)), nota);
     },
     alCambiarConceptos(_hid, cb) {
       return suscribir(() => cb(Object.entries(leer().conceptos).map(([id, c]) => ({ id, ...c })), {}));

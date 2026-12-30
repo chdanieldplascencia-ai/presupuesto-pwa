@@ -3,3 +3,5 @@ dist/
 dev-dist/
 *.log
 .firebase/
+vista/
+dist-vista/
